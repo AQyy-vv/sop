@@ -8,7 +8,7 @@
 <title>SOP 管理平台</title>
 <!--
   SOP 管理平台（12-16，讨论文档 7.21）：看每一次 SOP 运行的完整记录，排查问题。放在 GitHub Pages，只连他自己的腾讯云存储。
-  地址：manage.html#b=https://<存储桶>.cos.ap-guangzhou.myqcloud.com&p=s/<hex>/r/（# 后面不会发到 GitHub 的服务器；也可以填一次，记在这个浏览器里，只记地址不记口令）
+  地址：固定网址 https://aqyy-vv.github.io/sop/manage.html——存储位置在发布时写进页面（平台\发布SOP管理平台页面.cmd），打开只输查看口令；旧的 #b=…&p=… 链接也还认
   输查看口令 → 下载 s/<hex>/r/viewer.bin → PBKDF2-SHA256（60 万次）→ AES-256-GCM 解开（里面是记录私钥和平台预签好的列目录地址）
   → 按天列记录 → 下载 → ECDH P-256 + HKDF-SHA256 + AES-256-GCM 解密 → 解压 → 列表、筛选、翻页、详情。
   解开的东西只在这个页面的内存里，关掉页面或点「锁上」就没了。
@@ -38,7 +38,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field input, .field select { height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; background: var(--card); outline: none; font-size: 14px; }
 .field select { padding: 0 6px; min-width: 120px; }
 input:focus, select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(43, 79, 199, .15); outline: none; }
-.w-base { width: 420px; } .w-root { width: 260px; } .w-pw { width: 260px; } .w-id { width: 250px; } .w-sop { width: 240px; } .w-ticket { width: 160px; }
+.w-pw { width: 260px; } .w-id { width: 250px; } .w-sop { width: 240px; } .w-ticket { width: 160px; }
 .mono { font-family: var(--mono); font-size: 13px; }
 .btn2 { height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; white-space: nowrap; }
 .btn2:hover { border-color: var(--blue); color: var(--blue); }
@@ -130,14 +130,9 @@ details.node .body { padding: 4px 12px 10px; }
   </header>
 
   <section class="card" id="unlockCard">
-    <div class="row" id="storeRow">
-      <div class="field"><label for="bInput">存储地址</label><input id="bInput" class="w-base mono" spellcheck="false" autocomplete="off" placeholder="https://存储桶.cos.ap-guangzhou.myqcloud.com"></div>
-      <div class="field"><label for="pInput">记录目录</label><input id="pInput" class="w-root mono" spellcheck="false" autocomplete="off" placeholder="s/…/r/"></div>
-    </div>
-    <div class="row">
+    <div class="row" id="pwRow">
       <div class="field"><label for="pwInput">查看口令</label><input id="pwInput" type="password" class="w-pw" autocomplete="current-password"></div>
       <button type="button" class="go" id="unlockBtn">解开</button>
-      <button type="button" class="btn2" id="editStoreBtn" hidden>改存储地址</button>
     </div>
     <div class="err" id="unlockErr" hidden></div>
   </section>
@@ -207,6 +202,8 @@ details.node .body { padding: 4px 12px 10px; }
   const BASE_RE = /^https:\/\/[a-z0-9][a-z0-9-]*\.cos\.[a-z0-9-]+\.myqcloud\.com$/;
   const ROOT_RE = /^s\/[0-9a-f]{24}\/r\/$/;
   const STORE_KEY = "sopManage.store.v1";
+  // 存储位置：发布页面时写进来（平台\发布SOP管理平台页面.cmd 把两个标记中间换成 {"b":"桶地址","p":"s/…/r/"}），打开固定网址只输口令
+  const BAKED = /*SOP_STORE*/{"b":"https://sop-bundle-1447704904.cos.ap-guangzhou.myqcloud.com","p":"s/fc5a55322189d51b95e0a1f1/r/"}/*SOP_STORE_END*/;
   const SIZES = [20, 50, 100];
   const MAX_DAYS = 100;
   const pad = (n) => String(n).padStart(2, "0");
@@ -512,34 +509,27 @@ details.node .body { padding: 4px 12px 10px; }
     function stored() { try { return JSON.parse(root.localStorage.getItem(STORE_KEY) || "null") || {}; } catch (e) { return {}; } }
 
     // ---------------- 解开
+    // 存储位置：发布时写进页面的 > 地址 # 后面带的（旧链接）> 这个浏览器记过的
     const hash = parseHash(root.location ? root.location.hash : "");
-    let b0 = cleanBase(hash.b), p0 = cleanRoot(hash.p);
-    if (b0 && p0) store(b0, p0);
-    else { const s = stored(); b0 = cleanBase(s.b); p0 = cleanRoot(s.p); }
+    let b0 = cleanBase(BAKED && BAKED.b), p0 = cleanRoot(BAKED && BAKED.p);
+    if (!(b0 && p0)) {
+      b0 = cleanBase(hash.b); p0 = cleanRoot(hash.p);
+      if (b0 && p0) store(b0, p0);
+      else { const s = stored(); b0 = cleanBase(s.b); p0 = cleanRoot(s.p); }
+    }
     const wantId = CTX_RE.test(String(hash.id || "")) ? hash.id : "";
+    function unlockError(text) { const e = $("unlockErr"); e.textContent = text; e.hidden = !text; }
     function showStore() {
       const known = Boolean(S.base && S.root);
-      $("storeRow").hidden = known;
-      $("editStoreBtn").hidden = !known;
       $("storeText").textContent = known ? `${bucketOf(S.base)} · ${S.root.replace(/^s\/([0-9a-f]{4})[0-9a-f]{20}\//, "s/$1…/")}` : "";
+      $("pwRow").hidden = !known;
+      if (!known) unlockError("这个页面还没写进存储位置：在开着 SOP 平台的电脑上双击「发布SOP管理平台页面.cmd」，发好后刷新这一页");
     }
     S.base = b0;
     S.root = p0;
-    $("bInput").value = b0;
-    $("pInput").value = p0;
     showStore();
-    $("editStoreBtn").addEventListener("click", () => { $("storeRow").hidden = false; $("editStoreBtn").hidden = true; });
-    function unlockError(text) { const e = $("unlockErr"); e.textContent = text; e.hidden = !text; }
     async function unlock() {
-      if (!$("storeRow").hidden) {
-        const b = cleanBase($("bInput").value), p = cleanRoot($("pInput").value);
-        if (!b) return unlockError("存储地址不对，要像 https://存储桶.cos.ap-guangzhou.myqcloud.com 这样");
-        if (!p) return unlockError("记录目录不对，要像 s/一串字母数字/r/ 这样");
-        S.base = b;
-        S.root = p;
-        store(b, p);
-      }
-      if (!S.base || !S.root) return unlockError("先填存储地址和记录目录");
+      if (!S.base || !S.root) return showStore();
       const pw = $("pwInput").value;
       if (!pw) return unlockError("输入查看口令");
       $("unlockBtn").disabled = true;
