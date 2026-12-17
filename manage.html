@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://*.myqcloud.com; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>SOP 管理平台</title>
+<!--
+  SOP 管理平台（12-16，讨论文档 7.21）：看每一次 SOP 运行的完整记录，排查问题。放在 GitHub Pages，只连他自己的腾讯云存储。
+  地址：manage.html#b=https://<存储桶>.cos.ap-guangzhou.myqcloud.com&p=s/<hex>/r/（# 后面不会发到 GitHub 的服务器；也可以填一次，记在这个浏览器里，只记地址不记口令）
+  输查看口令 → 下载 s/<hex>/r/viewer.bin → PBKDF2-SHA256（60 万次）→ AES-256-GCM 解开（里面是记录私钥和平台预签好的列目录地址）
+  → 按天列记录 → 下载 → ECDH P-256 + HKDF-SHA256 + AES-256-GCM 解密 → 解压 → 列表、筛选、翻页、详情。
+  解开的东西只在这个页面的内存里，关掉页面或点「锁上」就没了。
+-->
+<style>
+:root {
+  color-scheme: light;
+  --paper: #eef1f5; --card: #ffffff; --ink: #1c2738; --ink2: #34425a; --muted: #5b6b82; --line: #d9dfe8; --line2: #e8ecf2; --head: #f5f7fa;
+  --green: #0f7a55; --green-bg: #e6f4ee; --red: #c0392b; --red-bg: #fbeceb; --amber: #b45309; --amber-bg: #fdf3e6; --blue: #2b4fc7; --blue-bg: #eaf0ff;
+  --radius: 10px; --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); }
+body { font: 14px/1.6 "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.app { max-width: 1680px; margin: 0 auto; padding: 14px 24px 40px; }
+.topbar { display: flex; align-items: center; gap: 16px; padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.brand { font-size: 19px; font-weight: 700; white-space: nowrap; }
+.spacer { flex: 1; }
+.meta { font-size: 13px; color: var(--muted); }
+.meta.bad { color: var(--red); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin-top: 14px; }
+.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.row + .row { margin-top: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 13px; color: var(--muted); }
+.field input, .field select { height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; background: var(--card); outline: none; font-size: 14px; }
+.field select { padding: 0 6px; min-width: 120px; }
+input:focus, select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(43, 79, 199, .15); outline: none; }
+.w-base { width: 420px; } .w-root { width: 260px; } .w-pw { width: 260px; } .w-id { width: 250px; } .w-sop { width: 240px; } .w-ticket { width: 160px; }
+.mono { font-family: var(--mono); font-size: 13px; }
+.btn2 { height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; white-space: nowrap; }
+.btn2:hover { border-color: var(--blue); color: var(--blue); }
+.btn2:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+.btn2.small { height: 28px; padding: 0 12px; font-size: 13px; }
+.go { height: 32px; min-width: 96px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--blue); color: #fff; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.go:disabled { background: #8ea0d8; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { height: 32px; min-width: 88px; padding: 0 10px; border: 0; background: var(--card); cursor: pointer; color: var(--ink2); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--blue); color: #fff; font-weight: 700; }
+.seg.small button { height: 28px; min-width: 52px; font-size: 13px; }
+.toggle { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; white-space: nowrap; }
+.toggle[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; }
+.chip { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.chip.yes { background: var(--green); } .chip.info { background: var(--blue); } .chip.review { background: var(--amber); } .chip.no { background: var(--red); } .chip.pending { background: #8592a6; }
+.err { margin-top: 10px; color: var(--red); font-size: 13.5px; }
+.copy { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--blue); background: var(--blue-bg); color: var(--blue); font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.copy.done { background: var(--green-bg); color: var(--green); border-color: var(--green); }
+table.grid { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.grid th, table.grid td { padding: 7px 8px; border-bottom: 1px solid var(--line2); text-align: left; vertical-align: middle; white-space: nowrap; }
+table.grid th { background: var(--head); color: var(--muted); font-weight: 600; font-size: 13px; }
+table.grid tbody tr { cursor: pointer; }
+table.grid tbody tr:hover td { background: var(--head); }
+table.grid tbody tr.sel td { background: var(--blue-bg); }
+table.grid td.reach { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+table.grid td.reach.bad { color: var(--red); }
+.tag { display: inline-block; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 4px; background: var(--line2); color: var(--ink2); font-size: 12px; line-height: 20px; vertical-align: middle; }
+.empty { color: var(--muted); padding: 20px 0; text-align: center; }
+.empty button { margin-left: 10px; }
+.pager { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.pager input { width: 64px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; text-align: center; }
+.fails { margin-top: 10px; font-size: 13px; }
+.fails summary { cursor: pointer; color: var(--red); }
+.fails div div { color: var(--ink2); word-break: break-all; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(880px, 54vw); min-width: 560px; background: var(--card); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(28, 39, 56, .12); display: flex; flex-direction: column; z-index: 20; }
+.drawer[hidden] { display: none; }
+.dr-head { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line2); }
+.dr-head .id { font-family: var(--mono); font-weight: 700; font-size: 15px; flex: 1; }
+.dr-body { flex: 1; overflow: auto; padding: 2px 18px 28px; }
+.sec { margin-top: 16px; }
+.sec > h4 { margin: 0 0 6px; font-size: 14px; }
+.kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 12px; font-size: 13.5px; }
+.kv .k { color: var(--muted); }
+.kv .v { word-break: break-all; }
+.pre { margin: 0; max-height: 360px; overflow: auto; background: #f8fafc; border: 1px solid var(--line2); border-radius: 6px; padding: 8px 10px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.speech { margin: 0; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; background: #fbfcfe; white-space: pre-wrap; word-break: break-word; font-size: 14.5px; }
+.wrong { margin-top: 14px; padding: 8px 12px; border-radius: 8px; background: var(--red-bg); color: var(--red); font-weight: 600; word-break: break-word; }
+.route-row { display: grid; grid-template-columns: 40px minmax(120px, 1fr) 88px minmax(90px, auto) minmax(0, 1.2fr); align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
+.route-row .no { font-family: var(--mono); color: var(--muted); }
+.route-row .br { color: var(--blue); font-size: 13px; word-break: break-all; }
+.route-row.bad { background: var(--red-bg); }
+.route-row.bad .nm { color: var(--red); font-weight: 600; }
+details.node { border: 1px solid var(--line2); border-radius: 8px; margin-top: 8px; }
+details.node > summary { cursor: pointer; padding: 7px 10px; display: flex; gap: 8px; align-items: center; list-style: none; }
+details.node > summary::-webkit-details-marker { display: none; }
+details.node > summary .nm { font-weight: 600; }
+details.node.bad { border-color: #efc4bf; }
+details.node.bad > summary { background: var(--red-bg); border-radius: 8px 8px 0 0; }
+details.node .body { padding: 4px 12px 10px; }
+.sub-t { font-size: 12.5px; color: var(--muted); margin: 8px 0 4px; font-weight: 600; }
+.tbl { overflow: auto; max-height: 320px; border: 1px solid var(--line2); border-radius: 6px; }
+.tbl table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.tbl th, .tbl td { padding: 4px 8px; border-bottom: 1px solid var(--line2); text-align: left; white-space: nowrap; vertical-align: top; }
+.tbl th { position: sticky; top: 0; background: var(--head); color: var(--muted); font-weight: 600; }
+.tbl td.wrap { white-space: pre-wrap; word-break: break-all; }
+.cond-item { display: grid; grid-template-columns: minmax(140px, 1.3fr) minmax(80px, 1fr) minmax(80px, 1fr) 64px; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line2); font-size: 13px; }
+.cond-item .t { font-family: var(--mono); word-break: break-all; }
+.cond-item .lv, .cond-item .rv { word-break: break-all; color: var(--ink2); }
+.cond-item.off { color: var(--muted); }
+.cond-group { margin-left: 18px; border-left: 2px solid var(--line2); padding-left: 8px; }
+.gm { padding: 8px 0; border-bottom: 1px solid var(--line2); }
+.gm-head { display: flex; align-items: center; gap: 10px; }
+.gm-head b { font-size: 14px; }
+.gm-head .ms { margin-left: auto; font-size: 12px; color: var(--muted); }
+.gm-sub { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.gm-err { font-size: 13px; color: var(--red); word-break: break-all; }
+.toast { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 8px 18px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">SOP 管理平台</div>
+    <span class="meta" id="storeText"></span>
+    <div class="spacer"></div>
+    <span class="meta" id="listExp"></span>
+    <button type="button" class="btn2" id="lockBtn" hidden>锁上</button>
+  </header>
+
+  <section class="card" id="unlockCard">
+    <div class="row" id="storeRow">
+      <div class="field"><label for="bInput">存储地址</label><input id="bInput" class="w-base mono" spellcheck="false" autocomplete="off" placeholder="https://存储桶.cos.ap-guangzhou.myqcloud.com"></div>
+      <div class="field"><label for="pInput">记录目录</label><input id="pInput" class="w-root mono" spellcheck="false" autocomplete="off" placeholder="s/…/r/"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="pwInput">查看口令</label><input id="pwInput" type="password" class="w-pw" autocomplete="current-password"></div>
+      <button type="button" class="go" id="unlockBtn">解开</button>
+      <button type="button" class="btn2" id="editStoreBtn" hidden>改存储地址</button>
+    </div>
+    <div class="err" id="unlockErr" hidden></div>
+  </section>
+
+  <main id="mainArea" hidden>
+    <section class="card">
+      <div class="row">
+        <div class="field"><label for="fromInput">日期</label><input id="fromInput" type="date"></div>
+        <div class="field"><label for="toInput">至</label><input id="toInput" type="date"></div>
+        <div class="seg" id="rangeSeg"></div>
+        <button type="button" class="go" id="loadBtn">读取</button>
+        <span class="chip pending" id="loadChip">未读取</span>
+        <span class="meta" id="loadText"></span>
+      </div>
+      <div class="row">
+        <div class="field"><label for="fId">sop_context_id</label><input id="fId" class="w-id mono" spellcheck="false" autocomplete="off"></div>
+        <div class="field"><label for="fSop">SOP</label><select id="fSop" class="w-sop"></select></div>
+        <div class="field"><label for="fStatus">状态</label><select id="fStatus"></select></div>
+        <div class="field"><label for="fOp">客服</label><select id="fOp"></select></div>
+        <div class="field"><label for="fTicket">工单号</label><input id="fTicket" class="w-ticket" spellcheck="false" autocomplete="off"></div>
+        <button type="button" class="toggle" id="fWrong" aria-pressed="false">只看结果不对</button>
+        <button type="button" class="btn2" id="fClear">清空筛选</button>
+      </div>
+      <details class="fails" id="failBox" hidden><summary id="failSum">没读成的</summary><div id="failList"></div></details>
+    </section>
+    <section class="card">
+      <table class="grid">
+        <thead><tr><th>时间</th><th>sop_context_id</th><th>SOP</th><th>状态</th><th>结论</th><th>走到哪</th><th>用时</th><th>客服</th><th>工单号</th><th>结果不对</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="emptyBox" hidden></div>
+      <div class="pager" id="pager">
+        <span class="meta">每页</span>
+        <div class="seg small" id="sizeSeg"></div>
+        <span class="meta">条</span>
+        <button type="button" class="btn2" id="prevBtn">上一页</button>
+        <span class="meta">第</span>
+        <input id="pageInput" type="number" min="1" value="1">
+        <span class="meta" id="pagesText">/ 1 页</span>
+        <button type="button" class="btn2" id="jumpBtn">跳转</button>
+        <button type="button" class="btn2" id="nextBtn">下一页</button>
+        <span class="meta" id="totalText">共 0 条</span>
+      </div>
+    </section>
+  </main>
+
+  <aside class="drawer" id="drawer" hidden>
+    <div class="dr-head">
+      <span class="id" id="drId"></span>
+      <button type="button" class="copy" id="drCopyId">复制 ID</button>
+      <button type="button" class="copy" id="drCopy">复制 JSON</button>
+      <button type="button" class="copy" id="drDown">下载 JSON</button>
+      <button type="button" class="btn2 small" id="drClose">关闭</button>
+    </div>
+    <div class="dr-body" id="drBody"></div>
+  </aside>
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script>
+(function (root) {
+  "use strict";
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const H8 = 8 * 3600000;
+  const DAY = 86400000;
+  const CTX_RE = /^SC-(\d{8})-(\d{6})-([0-9a-f]{6})$/;
+  const BASE_RE = /^https:\/\/[a-z0-9][a-z0-9-]*\.cos\.[a-z0-9-]+\.myqcloud\.com$/;
+  const ROOT_RE = /^s\/[0-9a-f]{24}\/r\/$/;
+  const STORE_KEY = "sopManage.store.v1";
+  const SIZES = [20, 50, 100];
+  const MAX_DAYS = 100;
+  const pad = (n) => String(n).padStart(2, "0");
+  const subtle = () => root.crypto.subtle;
+  function fail(code, message) { const e = new Error(message); e.code = code; return e; }
+
+  // ================================================================ 地址
+  function parseHash(h) {
+    const out = {};
+    String(h || "").replace(/^#/, "").split("&").forEach((kv) => {
+      const i = kv.indexOf("=");
+      if (i <= 0) return;
+      let v = kv.slice(i + 1);
+      try { v = decodeURIComponent(v); } catch (e) { /* 原样用 */ }
+      out[kv.slice(0, i)] = v;
+    });
+    return out;
+  }
+  function cleanBase(b) { const s = String(b || "").trim().replace(/\/+$/, ""); return BASE_RE.test(s) ? s : ""; }
+  function cleanRoot(p) {
+    let s = String(p || "").trim().replace(/^\/+/, "");
+    if (s && !s.endsWith("/")) s += "/";
+    return ROOT_RE.test(s) ? s : "";
+  }
+  const bucketOf = (b) => (/^https:\/\/([^.]+)\./.exec(String(b || "")) || [])[1] || "";
+
+  // ================================================================ 时间（北京时间）
+  function bj(ms) { const d = new Date(ms + H8); return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() }; }
+  function fmtTime(ms) { if (typeof ms !== "number" || !Number.isFinite(ms)) return ""; const t = bj(ms); return `${t.y}-${pad(t.mo)}-${pad(t.d)} ${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}`; }
+  function dayInput(ms) { const t = bj(ms); return `${t.y}-${pad(t.mo)}-${pad(t.d)}`; }
+  function dayKey(s) {
+    const m = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(String(s || "").trim());
+    return m ? `${m[1]}${m[2]}${m[3]}` : "";
+  }
+  function dayMs(key) { const k = dayKey(key); return k ? Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)) - H8 : NaN; }
+  // from ～ to 之间的每一天（YYYYMMDD），新的在前；超过 100 天只给最近 100 天
+  function daysBetween(from, to) {
+    let a = dayMs(from), b = dayMs(to);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return [];
+    if (a > b) { const t = a; a = b; b = t; }
+    const out = [];
+    for (let t = b; t >= a && out.length < MAX_DAYS; t -= DAY) { const x = bj(t); out.push(`${x.y}${pad(x.mo)}${pad(x.d)}`); }
+    return out;
+  }
+  const ctxDay = (id) => (CTX_RE.exec(String(id || "")) || [])[1] || "";
+  function ctxMs(id) {
+    const m = CTX_RE.exec(String(id || ""));
+    if (!m) return NaN;
+    const d = m[1], t = m[2];
+    return Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +t.slice(0, 2), +t.slice(2, 4), +t.slice(4, 6)) - H8;
+  }
+  const secText = (ms) => `${((Number(ms) || 0) / 1000).toFixed(1)} 秒`;
+
+  // ================================================================ 解密
+  async function pipe(bytes, stream) {
+    const s = new root.Blob([bytes]).stream().pipeThrough(stream);
+    return new Uint8Array(await new root.Response(s).arrayBuffer());
+  }
+  const gunzip = (bytes) => pipe(bytes, new root.DecompressionStream("gzip"));
+  // viewer.bin："SOPV" + 版本 1 + 次数（4 字节大端）+ salt 16 + iv 12 + AES-256-GCM 密文（aad = 前 25 字节）
+  async function openViewer(bytes, password) {
+    const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (u.length < 25 + 12 + 16 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== "SOPV") throw fail("BAD_FORMAT", "viewer.bin 的格式不对");
+    if (u[4] !== 1) throw fail("BAD_FORMAT", "viewer.bin 的版本不认识，要换新的查看页");
+    const iterations = ((u[5] << 24) >>> 0) + (u[6] << 16) + (u[7] << 8) + u[8];
+    const base = await subtle().importKey("raw", enc.encode(String(password == null ? "" : password).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+    const key = await subtle().deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: u.slice(9, 25), iterations }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    let plain;
+    try { plain = await subtle().decrypt({ name: "AES-GCM", iv: u.slice(25, 37), additionalData: u.slice(0, 25) }, key, u.slice(37)); }
+    catch (e) { throw fail("BAD_PASSWORD", "口令不对"); }
+    let v;
+    try { v = JSON.parse(dec.decode(plain)); } catch (e) { v = null; }
+    if (!v || v.kind !== "sop-runlog-viewer" || !Array.isArray(v.keys) || !v.keys.length) throw fail("BAD_FORMAT", "viewer.bin 里的内容不对");
+    return v;
+  }
+  async function importKeys(list) {
+    const out = [];
+    for (const k of list || []) {
+      try { out.push(await subtle().importKey("jwk", { kty: "EC", crv: "P-256", x: k.x, y: k.y, d: k.d }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])); }
+      catch (e) { /* 坏的钥匙跳过 */ }
+    }
+    if (!out.length) throw fail("BAD_KEY", "viewer.bin 里的记录钥匙用不了");
+    return out;
+  }
+  // 记录：1 字节版本 + 临时公钥 65 字节 + iv 12 字节 + 密文；ECDH → HKDF-SHA256（salt "sop-runlog-v1"，info = id）→ AES-256-GCM（aad = id）→ gunzip
+  async function decryptRecord(bytes, keys, ctxId) {
+    const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (u.length < 1 + 65 + 12 + 16 || u[0] !== 1) throw fail("BAD_FORMAT", "不是运行记录");
+    if (!CTX_RE.test(String(ctxId || ""))) throw fail("BAD_ID", "文件名不是 sop_context_id");
+    let eph;
+    try { eph = await subtle().importKey("raw", u.slice(1, 66), { name: "ECDH", namedCurve: "P-256" }, false, []); }
+    catch (e) { throw fail("BAD_FORMAT", "记录坏了"); }
+    const list = Array.isArray(keys) ? keys : [keys];
+    for (const k of list) {
+      let gz;
+      try {
+        const pk = k && k.type === "private" ? k : (await importKeys([k]))[0];
+        const bits = await subtle().deriveBits({ name: "ECDH", public: eph }, pk, 256);
+        const hk = await subtle().importKey("raw", bits, "HKDF", false, ["deriveKey"]);
+        const key = await subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode("sop-runlog-v1"), info: enc.encode(ctxId) }, hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        gz = new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: u.slice(66, 78), additionalData: enc.encode(ctxId) }, key, u.slice(78)));
+      } catch (e) { continue; }
+      let rec;
+      try { rec = JSON.parse(dec.decode(await gunzip(gz))); } catch (e) { throw fail("BAD_FORMAT", "解开了但内容不对"); }
+      if (!rec || rec.sop_context_id !== ctxId) throw fail("MISMATCH", "解开的记录和文件名对不上");
+      return rec;
+    }
+    throw fail("DECRYPT_FAILED", "解不开（钥匙对不上，或者文件被改过）");
+  }
+
+  // ================================================================ 列目录
+  const unxml = (s) => String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, "&");
+  function parseListXml(xml) {
+    const text = String(xml || "");
+    const items = [];
+    const re = /<Contents>([\s\S]*?)<\/Contents>/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const c = m[1];
+      const tag = (t) => { const r = new RegExp(`<${t}>([\\s\\S]*?)</${t}>`).exec(c); return r ? unxml(r[1]) : ""; };
+      items.push({ key: tag("Key"), size: Number(tag("Size")) || 0, lastModified: tag("LastModified") });
+    }
+    const truncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(text);
+    const nm = /<NextMarker>([\s\S]*?)<\/NextMarker>/.exec(text);
+    return { items, truncated, nextMarker: nm ? unxml(nm[1]) : (truncated && items.length ? items[items.length - 1].key : "") };
+  }
+  function ctxOfKey(key) { const m = /\/(SC-\d{8}-\d{6}-[0-9a-f]{6})\.bin$/.exec(String(key || "")); return m ? m[1] : ""; }
+  // 一天一个列目录地址；一天超过 1000 条时在后面加 marker 翻页（marker 不在签名里）
+  async function listDay(url, fetchImpl) {
+    const items = [];
+    let marker = "";
+    let partial = false;
+    for (let i = 0; i < 50; i += 1) {
+      const u = marker ? `${url}&marker=${encodeURIComponent(marker)}` : url;
+      let res, text = "";
+      try { res = await fetchImpl(u, { cache: "no-store" }); text = await res.text(); }
+      catch (e) { if (i) { partial = true; break; } throw fail("NETWORK", `连不上云存储（${(e && e.message) || e}）`); }
+      if (!res.ok) {
+        if (i) { partial = true; break; }
+        const code = (/<Code>([^<]+)<\/Code>/.exec(text) || [])[1] || "";
+        throw fail(res.status === 403 ? "LIST_DENIED" : "LIST_FAILED", `列目录没成功（${res.status}${code ? ` ${code}` : ""}）`);
+      }
+      const r = parseListXml(text);
+      items.push(...r.items);
+      if (!r.truncated || !r.nextMarker || r.nextMarker === marker) break;
+      marker = r.nextMarker;
+    }
+    return { items, partial };
+  }
+  async function fetchRecord(base, key, ctxId, keys, fetchImpl) {
+    let res;
+    try { res = await fetchImpl(`${base}/${String(key).split("/").map(encodeURIComponent).join("/")}`, { cache: "no-cache" }); }
+    catch (e) { throw fail("NETWORK", `连不上云存储（${(e && e.message) || e}）`); }
+    if (res.status === 404) throw fail("NOT_FOUND", "云上没有这条");
+    if (!res.ok) throw fail("GET_FAILED", `下载没成功（${res.status}）`);
+    return decryptRecord(new Uint8Array(await res.arrayBuffer()), keys, ctxId);
+  }
+  const recordKey = (viewer, ctxId) => `${(viewer.meta && viewer.meta.recordPrefix) || ""}${ctxDay(ctxId)}/${ctxId}.bin`;
+  // 读一段日期：先按天列目录，再并发下载、解密（解过的、云上没变的不再下）
+  async function loadRange({ base, viewer, days, keys, fetchImpl, cache, concurrency = 6, onProgress }) {
+    const st = { days: days.length, listed: 0, found: 0, done: 0, ok: 0, failed: [], missing: [], listFailed: [], partial: [] };
+    const note = (rec) => { if (typeof onProgress === "function") onProgress(st, rec); };
+    const todo = [];
+    for (const day of days) {
+      const url = viewer.list && viewer.list[day];
+      if (!url) { st.missing.push(day); st.listed += 1; note(); continue; }
+      try {
+        const r = await listDay(url, fetchImpl);
+        if (r.partial) st.partial.push(day);
+        for (const it of r.items) { const id = ctxOfKey(it.key); if (id) todo.push({ id, key: it.key, size: it.size, lm: it.lastModified }); }
+      } catch (e) { st.listFailed.push({ day, why: e.message }); }
+      st.listed += 1;
+      st.found = todo.length;
+      note();
+    }
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length) {
+        const t = todo[next];
+        next += 1;
+        const c = cache.get(t.id);
+        if (c && c.size === t.size && c.lm === t.lm) { st.done += 1; st.ok += 1; note(c.rec); continue; }
+        try {
+          const rec = await fetchRecord(base, t.key, t.id, keys, fetchImpl);
+          cache.set(t.id, { rec, size: t.size, lm: t.lm });
+          st.done += 1;
+          st.ok += 1;
+          note(rec);
+        } catch (e) { st.failed.push({ id: t.id, why: e.message }); st.done += 1; note(); }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
+    return st;
+  }
+
+  // ================================================================ 列表、筛选、翻页
+  const STATUS_CLASS = {
+    有结果: "yes", 没有记录: "info", 转人工: "review", 参数不对: "review", 校验未通过: "review", 回复变量缺失: "review",
+    流程没接完: "review", 还没有回复节点: "review", 插件要更新: "review", 查询失败: "no", 脚本报错: "no", 超时: "no"
+  };
+  const VERDICT_CLASS = { 符合: "yes", 不符合: "no", 人工复核: "review" };
+  const statusClass = (s) => STATUS_CLASS[s] || "pending";
+  const verdictClass = (v) => (!v ? "" : VERDICT_CLASS[v] || "info");
+  function routeOf(rec) {
+    if (rec && Array.isArray(rec.route) && rec.route.length) return rec.route;
+    const nodes = (rec && Array.isArray(rec.nodes)) ? rec.nodes : [];
+    return nodes.map((n) => ({ node_id: n.node_id, no: n.no, name: n.name, type: n.type, ok: n.ok, status: n.status, branch: n.output && n.output.matched }));
+  }
+  function summaryOf(rec) {
+    const r = rec || {};
+    const id = String(r.sop_context_id || "");
+    const route = routeOf(r);
+    const last = route.length ? route[route.length - 1] : null;
+    const errId = r.error && r.error.node_id ? String(r.error.node_id) : "";
+    return {
+      id, day: ctxDay(id), at: typeof r.started_ms === "number" ? r.started_ms : ctxMs(id),
+      time: r.started_at || fmtTime(ctxMs(id)),
+      sop: String(r.sop_name || ""), sopId: String(r.sop_id || ""), sopKey: `${r.sop_id || ""}|${r.sop_name || ""}`,
+      version: r.sop_version, versionKind: String(r.version_kind || ""), where: String(r.where || ""),
+      status: String(r.status || ""), verdict: String(r.verdict || ""),
+      reached: last ? `${last.no ? `${last.no}. ` : ""}${last.name || last.node_id || ""}` : "",
+      reachedBad: Boolean(r.error) && (!last || !errId || errId === String(last.node_id || "")),
+      ms: typeof r.ms === "number" ? r.ms : 0,
+      operator: String(r.operator || ""), ticket: String(r.ticket || ""),
+      wrong: Boolean(r.wrong), wrongNote: r.wrong && r.wrong.note ? String(r.wrong.note) : ""
+    };
+  }
+  // f = { id, sop, status, operator, ticket, wrongOnly, from, to }；operator 填 "-" = 没填名字的
+  function filterRows(rows, f) {
+    const q = f || {};
+    const id = String(q.id || "").trim().toLowerCase();
+    const ticket = String(q.ticket || "").trim().toLowerCase();
+    const from = dayKey(q.from), to = dayKey(q.to);
+    return (rows || []).filter((r) => (!id || r.id.toLowerCase().includes(id))
+      && (!q.sop || r.sopKey === q.sop)
+      && (!q.status || r.status === q.status)
+      && (!q.operator || (q.operator === "-" ? r.operator === "" : r.operator === q.operator))
+      && (!ticket || r.ticket.toLowerCase().includes(ticket))
+      && (!q.wrongOnly || r.wrong)
+      && (!from || r.day >= from) && (!to || r.day <= to))
+      .sort((a, b) => (b.at - a.at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  }
+  function optionsOf(rows) {
+    const sops = new Map(), statuses = new Set(), ops = new Set();
+    let noName = false;
+    for (const r of rows || []) {
+      if (!sops.has(r.sopKey)) sops.set(r.sopKey, r.sopId ? `${r.sop || "（没有名字）"}（${r.sopId}）` : (r.sop || "（没有名字）"));
+      if (r.status) statuses.add(r.status);
+      if (r.operator) ops.add(r.operator); else noName = true;
+    }
+    const byText = (a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+    return {
+      sops: [...sops.entries()].sort(byText),
+      statuses: [...statuses].sort(),
+      operators: [...ops].sort().map((x) => [x, x]).concat(noName ? [["-", "（没填名字）"]] : [])
+    };
+  }
+  function pageOf(list, page, size) {
+    const total = (list || []).length;
+    const sz = SIZES.includes(Number(size)) ? Number(size) : SIZES[0];
+    const pages = Math.max(1, Math.ceil(total / sz));
+    const p = Math.min(pages, Math.max(1, Math.floor(Number(page) || 1)));
+    return { items: (list || []).slice((p - 1) * sz, p * sz), page: p, pages, total, size: sz };
+  }
+
+  const api = {
+    parseHash, cleanBase, cleanRoot, daysBetween, dayKey, fmtTime, ctxDay, ctxMs,
+    openViewer, importKeys, decryptRecord, parseListXml, ctxOfKey, listDay, fetchRecord, recordKey, loadRange,
+    summaryOf, filterRows, optionsOf, pageOf, routeOf, statusClass, verdictClass
+  };
+  root.__sopManage = api;
+  if (root.document && typeof root.document.getElementById === "function" && root.document.getElementById("app")) boot(root.document);
+
+  // ================================================================ 页面
+  function boot(doc) {
+    const $ = (id) => doc.getElementById(id);
+    const fetchImpl = root.__sopManageFetch || ((u, i) => root.fetch(u, i));
+    const S = {
+      base: "", root: "", viewer: null, keys: null, cache: new Map(), page: 1, size: 20, loading: false, openId: "", renderTimer: null,
+      filters: { id: "", sop: "", status: "", operator: "", ticket: "", wrongOnly: false }, from: "", to: "", rangeDays: 7
+    };
+    function el(tag, cls, text) { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; }
+    function btn(text, cls, fn) { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", fn); return b; }
+    function chip(text, cls) { return el("span", `chip ${cls || "pending"}`, text); }
+    let toastTimer = null;
+    function toast(text) {
+      const t = $("toast");
+      t.textContent = text;
+      t.hidden = false;
+      if (toastTimer) root.clearTimeout(toastTimer);
+      toastTimer = root.setTimeout(() => { t.hidden = true; }, 2500);
+    }
+    async function copyText(text, b) {
+      let ok = false;
+      try { await root.navigator.clipboard.writeText(text); ok = true; } catch (e) { ok = false; }
+      if (!ok) {
+        try { const ta = el("textarea"); ta.value = text; doc.body.appendChild(ta); ta.select(); ok = doc.execCommand("copy"); ta.remove(); } catch (e) { ok = false; }
+      }
+      if (b && ok) { const old = b.textContent; b.textContent = "已复制"; b.classList.add("done"); root.setTimeout(() => { b.textContent = old; b.classList.remove("done"); }, 1200); }
+      if (!ok) toast("复制没成功");
+    }
+    function store(b, p) { try { root.localStorage.setItem(STORE_KEY, JSON.stringify({ b, p })); } catch (e) { /* 记不下就算了 */ } }
+    function stored() { try { return JSON.parse(root.localStorage.getItem(STORE_KEY) || "null") || {}; } catch (e) { return {}; } }
+
+    // ---------------- 解开
+    const hash = parseHash(root.location ? root.location.hash : "");
+    let b0 = cleanBase(hash.b), p0 = cleanRoot(hash.p);
+    if (b0 && p0) store(b0, p0);
+    else { const s = stored(); b0 = cleanBase(s.b); p0 = cleanRoot(s.p); }
+    const wantId = CTX_RE.test(String(hash.id || "")) ? hash.id : "";
+    function showStore() {
+      const known = Boolean(S.base && S.root);
+      $("storeRow").hidden = known;
+      $("editStoreBtn").hidden = !known;
+      $("storeText").textContent = known ? `${bucketOf(S.base)} · ${S.root.replace(/^s\/([0-9a-f]{4})[0-9a-f]{20}\//, "s/$1…/")}` : "";
+    }
+    S.base = b0;
+    S.root = p0;
+    $("bInput").value = b0;
+    $("pInput").value = p0;
+    showStore();
+    $("editStoreBtn").addEventListener("click", () => { $("storeRow").hidden = false; $("editStoreBtn").hidden = true; });
+    function unlockError(text) { const e = $("unlockErr"); e.textContent = text; e.hidden = !text; }
+    async function unlock() {
+      if (!$("storeRow").hidden) {
+        const b = cleanBase($("bInput").value), p = cleanRoot($("pInput").value);
+        if (!b) return unlockError("存储地址不对，要像 https://存储桶.cos.ap-guangzhou.myqcloud.com 这样");
+        if (!p) return unlockError("记录目录不对，要像 s/一串字母数字/r/ 这样");
+        S.base = b;
+        S.root = p;
+        store(b, p);
+      }
+      if (!S.base || !S.root) return unlockError("先填存储地址和记录目录");
+      const pw = $("pwInput").value;
+      if (!pw) return unlockError("输入查看口令");
+      $("unlockBtn").disabled = true;
+      $("unlockBtn").textContent = "解开中…";
+      unlockError("");
+      try {
+        let res;
+        try { res = await fetchImpl(`${S.base}/${S.root}viewer.bin`, { cache: "no-store" }); }
+        catch (e) { throw fail("NETWORK", `连不上云存储（${(e && e.message) || e}）`); }
+        if (res.status === 404) throw fail("NO_VIEWER", "云上还没有 viewer.bin：先双击「开通SOP运行记录.cmd」");
+        if (!res.ok) throw fail("GET_FAILED", `取不到 viewer.bin（${res.status}）`);
+        const v = await openViewer(new Uint8Array(await res.arrayBuffer()), pw);
+        S.keys = await importKeys(v.keys);
+        S.viewer = v;
+        $("pwInput").value = "";
+        showStore();
+        $("unlockCard").hidden = true;
+        $("mainArea").hidden = false;
+        $("lockBtn").hidden = false;
+        showListExp();
+        setRange(7);
+        await load();
+        if (wantId) openById(wantId);
+      } catch (e) {
+        unlockError(e.message || String(e));
+      } finally {
+        $("unlockBtn").disabled = false;
+        $("unlockBtn").textContent = "解开";
+      }
+    }
+    function showListExp() {
+      const at = Number(S.viewer && S.viewer.listExpiresAt) || 0;
+      const x = $("listExp");
+      const left = at - Date.now();
+      x.textContent = !at ? "" : left <= 0 ? `列目录地址 ${fmtTime(at).slice(5, 16)} 过期了，开着 SOP 平台的电脑会自动换新` : `列目录地址到 ${fmtTime(at).slice(5, 16)}`;
+      x.className = left <= 0 ? "meta bad" : "meta";
+    }
+    function lock() {
+      S.viewer = null; S.keys = null; S.cache = new Map(); S.openId = "";
+      $("rows").replaceChildren();
+      $("drawer").hidden = true;
+      $("mainArea").hidden = true;
+      $("unlockCard").hidden = false;
+      $("lockBtn").hidden = true;
+      $("listExp").textContent = "";
+      $("loadChip").className = "chip pending"; $("loadChip").textContent = "未读取"; $("loadText").textContent = "";
+    }
+    $("unlockBtn").addEventListener("click", unlock);
+    $("pwInput").addEventListener("keydown", (ev) => { if (ev.key === "Enter") unlock(); });
+    $("lockBtn").addEventListener("click", lock);
+
+    // ---------------- 日期、读取
+    const RANGES = [[1, "今天"], [3, "最近 3 天"], [7, "最近 7 天"], [30, "最近 30 天"]];
+    const rangeBtns = RANGES.map(([n, label]) => {
+      const b = btn(label, "", () => { setRange(n); load(); });
+      b.dataset.days = String(n);
+      b.setAttribute("aria-pressed", "false");
+      $("rangeSeg").appendChild(b);
+      return b;
+    });
+    function markRange() { for (const b of rangeBtns) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === S.rangeDays)); }
+    function setRange(n) {
+      const now = Date.now();
+      S.to = dayInput(now);
+      S.from = dayInput(now - (n - 1) * DAY);
+      S.rangeDays = n;
+      $("fromInput").value = S.from;
+      $("toInput").value = S.to;
+      markRange();
+    }
+    const onDate = () => { S.from = $("fromInput").value; S.to = $("toInput").value; S.rangeDays = 0; markRange(); };
+    $("fromInput").addEventListener("change", onDate);
+    $("toInput").addEventListener("change", onDate);
+    $("loadBtn").addEventListener("click", () => load());
+    function setLoad(cls, text, more) { const c = $("loadChip"); c.className = `chip ${cls}`; c.textContent = text; $("loadText").textContent = more || ""; }
+    async function load() {
+      if (!S.viewer || S.loading) return;
+      const days = daysBetween(S.from, S.to);
+      if (!days.length) { setLoad("review", "日期不对", ""); return; }
+      S.loading = true;
+      $("loadBtn").disabled = true;
+      setLoad("review", "读取中", "");
+      const base = (S.viewer.meta && S.viewer.meta.base) || S.base;
+      const st = await loadRange({
+        base, viewer: S.viewer, days, keys: S.keys, fetchImpl, cache: S.cache,
+        onProgress: (s) => { $("loadText").textContent = `列目录 ${s.listed} / ${s.days} 天 · 已读 ${s.done} / ${s.found} 条`; renderSoon(); }
+      });
+      S.loading = false;
+      $("loadBtn").disabled = false;
+      const bad = st.failed.length + st.listFailed.length;
+      const parts = [`${days.length} 天，${st.ok} 条`];
+      if (st.missing.length) parts.push(`${st.missing.length} 天没有列目录地址`);
+      if (st.partial.length) parts.push(`${st.partial.length} 天超过 1000 条只列了一部分`);
+      if (bad) setLoad("no", `有 ${bad} 项没读成`, parts.join("，"));
+      else if (st.missing.length || st.partial.length) setLoad("review", "读完了，有缺的", parts.join("，"));
+      else setLoad("yes", "读完了", parts.join("，"));
+      const fb = $("failBox");
+      const fl = $("failList");
+      fl.replaceChildren();
+      for (const f of st.listFailed) fl.appendChild(el("div", "", `${f.day} 列目录：${f.why}`));
+      for (const f of st.failed) fl.appendChild(el("div", "", `${f.id}：${f.why}`));
+      for (const d of st.missing) fl.appendChild(el("div", "", `${d}：没有列目录地址`));
+      $("failSum").textContent = `没读成的（${st.listFailed.length + st.failed.length + st.missing.length}）`;
+      fb.hidden = !fl.children.length;
+      render();
+      return st;
+    }
+
+    // ---------------- 筛选
+    function fillSelect(sel, list, allText, cur) {
+      sel.replaceChildren();
+      const all = el("option", "", allText);
+      all.value = "";
+      sel.appendChild(all);
+      let has = false;
+      for (const [v, t] of list) { const o = el("option", "", t); o.value = v; sel.appendChild(o); if (v === cur) has = true; }
+      sel.value = has ? cur : "";
+      return has ? cur : "";
+    }
+    let typeTimer = null;
+    const typed = () => { if (typeTimer) root.clearTimeout(typeTimer); typeTimer = root.setTimeout(() => { S.filters.id = $("fId").value; S.filters.ticket = $("fTicket").value; S.page = 1; render(); }, 200); };
+    $("fId").addEventListener("input", typed);
+    $("fTicket").addEventListener("input", typed);
+    $("fId").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { S.filters.id = $("fId").value; S.page = 1; render(); } });
+    const picked = () => { S.filters.sop = $("fSop").value; S.filters.status = $("fStatus").value; S.filters.operator = $("fOp").value; S.page = 1; render(); };
+    $("fSop").addEventListener("change", picked);
+    $("fStatus").addEventListener("change", picked);
+    $("fOp").addEventListener("change", picked);
+    $("fWrong").addEventListener("click", () => { S.filters.wrongOnly = !S.filters.wrongOnly; $("fWrong").setAttribute("aria-pressed", String(S.filters.wrongOnly)); S.page = 1; render(); });
+    $("fClear").addEventListener("click", () => {
+      S.filters = { id: "", sop: "", status: "", operator: "", ticket: "", wrongOnly: false };
+      $("fId").value = ""; $("fTicket").value = ""; $("fWrong").setAttribute("aria-pressed", "false");
+      S.page = 1;
+      render();
+    });
+
+    // ---------------- 翻页
+    const sizeBtns = SIZES.map((n) => {
+      const b = btn(String(n), "", () => { S.size = n; S.page = 1; render(); });
+      b.dataset.size = String(n);
+      $("sizeSeg").appendChild(b);
+      return b;
+    });
+    $("prevBtn").addEventListener("click", () => { S.page -= 1; render(); });
+    $("nextBtn").addEventListener("click", () => { S.page += 1; render(); });
+    const jump = () => { S.page = Number($("pageInput").value) || 1; render(); };
+    $("jumpBtn").addEventListener("click", jump);
+    $("pageInput").addEventListener("keydown", (ev) => { if (ev.key === "Enter") jump(); });
+
+    // ---------------- 列表
+    function renderSoon() { if (S.renderTimer) return; S.renderTimer = root.setTimeout(() => { S.renderTimer = null; render(); }, 250); }
+    function allRows() { return [...S.cache.values()].map((c) => summaryOf(c.rec)); }
+    function render() {
+      if (S.renderTimer) { root.clearTimeout(S.renderTimer); S.renderTimer = null; }
+      const rows = allRows();
+      const inRange = filterRows(rows, { from: S.from, to: S.to });
+      const opt = optionsOf(inRange);
+      S.filters.sop = fillSelect($("fSop"), opt.sops, "全部 SOP", S.filters.sop);
+      S.filters.status = fillSelect($("fStatus"), opt.statuses.map((x) => [x, x]), "全部状态", S.filters.status);
+      S.filters.operator = fillSelect($("fOp"), opt.operators, "全部客服", S.filters.operator);
+      const list = filterRows(rows, Object.assign({}, S.filters, { from: S.from, to: S.to }));
+      const pg = pageOf(list, S.page, S.size);
+      S.page = pg.page;
+      const tb = $("rows");
+      tb.replaceChildren();
+      for (const r of pg.items) {
+        const tr = el("tr");
+        tr.dataset.id = r.id;
+        if (r.id === S.openId) tr.className = "sel";
+        const td = (content, cls) => { const c = el("td", cls || ""); if (content && typeof content === "object") c.appendChild(content); else c.textContent = content == null ? "" : String(content); tr.appendChild(c); return c; };
+        td(r.time.slice(5));
+        td(r.id, "mono");
+        const sopCell = td(`${r.sop || "（没有名字）"} · 第 ${r.version == null ? "?" : r.version} 版`);
+        if (r.where && r.where !== "查询页") sopCell.appendChild(el("span", "tag", r.where));
+        td(r.status ? chip(r.status, statusClass(r.status)) : "—");
+        td(r.verdict ? chip(r.verdict, verdictClass(r.verdict)) : "—");
+        const reach = td(r.reached || "—", `reach${r.reachedBad ? " bad" : ""}`);
+        reach.title = r.reached;
+        td(secText(r.ms));
+        td(r.operator || "—");
+        td(r.ticket || "—", r.ticket ? "mono" : "");
+        const w = td(r.wrong ? chip("结果不对", "no") : "—");
+        if (r.wrong) w.title = r.wrongNote;
+        tr.addEventListener("click", () => openDrawer(r.id));
+        tb.appendChild(tr);
+      }
+      const empty = $("emptyBox");
+      empty.replaceChildren();
+      const fid = String(S.filters.id || "").trim();
+      if (!pg.items.length) {
+        empty.appendChild(el("span", "", S.loading ? "读取中…" : rows.length ? "没有符合的记录" : "这几天还没有记录"));
+        if (CTX_RE.test(fid) && !S.cache.has(fid) && !S.loading) empty.appendChild(btn("去云上找这条", "btn2 small", () => openById(fid)));
+      }
+      empty.hidden = Boolean(pg.items.length);
+      for (const b of sizeBtns) b.setAttribute("aria-pressed", String(Number(b.dataset.size) === pg.size));
+      $("pageInput").value = String(pg.page);
+      $("pagesText").textContent = `/ ${pg.pages} 页`;
+      $("totalText").textContent = `共 ${pg.total} 条`;
+      $("prevBtn").disabled = pg.page <= 1;
+      $("nextBtn").disabled = pg.page >= pg.pages;
+      return pg;
+    }
+
+    // ---------------- 详情
+    async function openById(id) {
+      if (S.cache.has(id)) { openDrawer(id); return; }
+      if (!S.viewer) return;
+      try {
+        const base = (S.viewer.meta && S.viewer.meta.base) || S.base;
+        const rec = await fetchRecord(base, recordKey(S.viewer, id), id, S.keys, fetchImpl);
+        S.cache.set(id, { rec, size: -1, lm: "" });
+        render();
+        openDrawer(id);
+      } catch (e) { toast(`${id}：${e.message}`); }
+    }
+    function openDrawer(id) {
+      const c = S.cache.get(id);
+      if (!c) return;
+      S.openId = id;
+      renderDrawer(c.rec);
+      $("drawer").hidden = false;
+      render();
+    }
+    function closeDrawer() { $("drawer").hidden = true; S.openId = ""; render(); }
+    $("drClose").addEventListener("click", closeDrawer);
+    if (typeof doc.addEventListener === "function") doc.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("drawer").hidden) closeDrawer(); });
+    $("drCopyId").addEventListener("click", () => { if (S.openId) copyText(S.openId, $("drCopyId")); });
+    $("drCopy").addEventListener("click", () => { const c = S.cache.get(S.openId); if (c) copyText(JSON.stringify(c.rec, null, 2), $("drCopy")); });
+    $("drDown").addEventListener("click", () => {
+      const c = S.cache.get(S.openId);
+      if (!c) return;
+      try {
+        const url = root.URL.createObjectURL(new root.Blob([JSON.stringify(c.rec, null, 2)], { type: "application/json" }));
+        const a = el("a");
+        a.href = url;
+        a.download = `${S.openId}.json`;
+        doc.body.appendChild(a);
+        a.click();
+        a.remove();
+        root.setTimeout(() => root.URL.revokeObjectURL(url), 2000);
+      } catch (e) { toast("下载没成功"); }
+    });
+
+    const show = (v) => (v == null || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+    function section(title, ...kids) { const s = el("div", "sec"); s.appendChild(el("h4", "", title)); for (const k of kids) if (k) s.appendChild(k); return s; }
+    function kv(pairs) {
+      const g = el("div", "kv");
+      for (const [k, v] of pairs) {
+        g.appendChild(el("div", "k", k));
+        const d = el("div", "v");
+        if (v && typeof v === "object" && v.nodeType !== undefined) d.appendChild(v); else if (v && typeof v === "object" && v.tagName) d.appendChild(v); else d.textContent = show(v);
+        g.appendChild(d);
+      }
+      return g;
+    }
+    function tableOf(rows, cols) {
+      const box = el("div", "tbl");
+      const t = el("table");
+      const keys = cols || [];
+      if (!cols) for (const r of rows) for (const k of Object.keys(r && typeof r === "object" ? r : {})) if (!keys.includes(k) && keys.length < 40) keys.push(k);
+      const hr = el("tr");
+      for (const k of keys) hr.appendChild(el("th", "", k));
+      const head = el("thead");
+      head.appendChild(hr);
+      t.appendChild(head);
+      const body = el("tbody");
+      for (const r of rows) {
+        const tr = el("tr");
+        for (const k of keys) tr.appendChild(el("td", "", show(r && typeof r === "object" ? r[k] : r)));
+        body.appendChild(tr);
+      }
+      t.appendChild(body);
+      box.appendChild(t);
+      return box;
+    }
+    // 一张表（{ count, rows, more }）/ 一个值
+    function valueView(v) {
+      if (v == null) return el("div", "meta", "—");
+      if (typeof v === "object" && !Array.isArray(v) && Array.isArray(v.rows) && typeof v.count === "number") {
+        const box = el("div");
+        box.appendChild(el("div", "meta", `${v.count} 条${v.more ? `（只记了前 ${v.rows.length} 条）` : ""}`));
+        if (v.rows.length) box.appendChild(v.rows.every((r) => r && typeof r === "object" && !Array.isArray(r)) ? tableOf(v.rows) : el("pre", "pre", JSON.stringify(v.rows, null, 2)));
+        return box;
+      }
+      if (typeof v === "object" && !Array.isArray(v) && Object.prototype.hasOwnProperty.call(v, "value") && Object.keys(v).length === 1) return valueView(v.value);
+      if (Array.isArray(v)) return v.length && v.every((r) => r && typeof r === "object" && !Array.isArray(r)) ? tableOf(v) : el("pre", "pre", JSON.stringify(v, null, 2));
+      if (typeof v === "object") return el("pre", "pre", JSON.stringify(v, null, 2));
+      return el("pre", "pre", String(v));
+    }
+    function condItems(items, box) {
+      for (const it of items || []) {
+        if (it && it.group) {
+          const g = el("div", "cond-group");
+          g.appendChild(el("div", "meta", `一组（${it.join || "且"}）· ${it.hit === true ? "成立" : it.hit === false ? "不成立" : "没算出来"}`));
+          condItems(it.items, g);
+          box.appendChild(g);
+          continue;
+        }
+        const row = el("div", `cond-item${it && it.counted === false ? " off" : ""}`);
+        row.appendChild(el("div", "t", it && it.text ? it.text : "—"));
+        row.appendChild(el("div", "lv", `左边：${it && it.left != null ? it.left : "—"}`));
+        row.appendChild(el("div", "rv", it && it.right !== undefined ? `右边：${it.right}` : ""));
+        row.appendChild(it && it.error ? chip("出错", "no") : it && it.counted === false ? chip("没用到", "pending") : it && it.hit === true ? chip("成立", "yes") : it && it.hit === false ? chip("不成立", "pending") : chip("没算", "pending"));
+        if (it && it.error) row.title = it.error;
+        box.appendChild(row);
+      }
+    }
+    function nodeBody(n) {
+      const b = el("div", "body");
+      const inp = n.input || null;
+      const out = n.output;
+      if (n.type === "cond" && inp && Array.isArray(inp.rules)) {
+        b.appendChild(el("div", "sub-t", "每个条件"));
+        for (const r of inp.rules) {
+          const head = el("div", "");
+          head.appendChild(el("b", "", `${r.label || ""}　`));
+          head.appendChild(el("span", "mono", r.text || ""));
+          head.appendChild(el("span", "", "　"));
+          head.appendChild(r.hit === true ? chip("成立", "yes") : r.hit === false ? chip("不成立", "pending") : chip(r.counted === false ? "没算" : "没算出来", "pending"));
+          b.appendChild(head);
+          if (r.error) b.appendChild(el("div", "gm-err", r.error));
+          if (Array.isArray(r.items)) { const box = el("div"); condItems(r.items, box); b.appendChild(box); }
+          else if (r.values === "没记") b.appendChild(el("div", "meta", "两边的值没记"));
+        }
+        b.appendChild(el("div", "sub-t", "走了"));
+        b.appendChild(el("div", "", (out && out.matched) || "默认条件"));
+        return b;
+      }
+      if (inp && Array.isArray(inp.queries) && inp.queries.length) {
+        b.appendChild(el("div", "sub-t", "发给 GM 的条件"));
+        for (const q of inp.queries) {
+          const f = q.filters && typeof q.filters === "object" ? Object.entries(q.filters).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(" ~ ") : show(v)}`).join("，") : "—";
+          b.appendChild(el("div", "gm-sub", `${q.gm ? `第 ${q.gm} 次 · ` : ""}${q.what || ""} · ${f} · ${q.error ? `出错：${q.error}` : `${q.rows == null ? "?" : q.rows} 条`}`));
+        }
+      }
+      if (inp && Array.isArray(inp.steps)) {
+        b.appendChild(el("div", "sub-t", `每一步的值${inp.path ? `（路径 ${inp.path}）` : ""}`));
+        b.appendChild(inp.steps.length ? tableOf(inp.steps.map((s) => ({ 第几步: s.step, 操作: s.what, 值: s.value }))) : el("div", "meta", "—"));
+      }
+      if (inp && inp.settings && Object.keys(inp.settings).length) { b.appendChild(el("div", "sub-t", "节点设置")); b.appendChild(el("pre", "pre", JSON.stringify(inp.settings, null, 2))); }
+      if (inp && (inp.verdict != null || inp.speech != null) && (n.type === "box" || n.type === "reply")) {
+        b.appendChild(el("div", "sub-t", "配的结论 · 话术"));
+        b.appendChild(el("pre", "pre", `${inp.verdict || "—"}\n${inp.speech || ""}`));
+      }
+      if (n.type === "box" || n.type === "reply" || n.type === "end") {
+        b.appendChild(el("div", "sub-t", "出的话术"));
+        const lines = out && Array.isArray(out.lines) ? out.lines : [];
+        b.appendChild(el("pre", "pre", lines.length ? lines.join("\n") : "—"));
+        if (out && out.problems && out.problems.length) b.appendChild(el("div", "gm-err", out.problems.join("；")));
+      } else if (out !== undefined && out !== null) {
+        b.appendChild(el("div", "sub-t", "输出"));
+        b.appendChild(valueView(out));
+      }
+      if (n.problems && n.problems.length) b.appendChild(el("div", "gm-err", n.problems.join("；")));
+      if (n.issues && n.issues.length) b.appendChild(el("pre", "pre", n.issues.map((x) => (x && x.line ? `第 ${x.line} 行：${x.text || ""}` : show(x))).join("\n")));
+      if (n.logs && n.logs.length) { b.appendChild(el("div", "sub-t", "代码里打印的")); b.appendChild(el("pre", "pre", n.logs.map(show).join("\n"))); }
+      if (!b.children.length) b.appendChild(el("div", "meta", "—"));
+      return b;
+    }
+    function renderDrawer(rec) {
+      $("drId").textContent = rec.sop_context_id;
+      const body = $("drBody");
+      body.replaceChildren();
+      if (rec.wrong) body.appendChild(el("div", "wrong", `结果不对：${rec.wrong.note || "（没写原因）"}${rec.wrong.at ? `　${rec.wrong.at}` : ""}`));
+      const errId = rec.error && rec.error.node_id ? String(rec.error.node_id) : "";
+      body.appendChild(section("摘要", kv([
+        ["SOP", `${rec.sop_name || "（没有名字）"}${rec.sop_id ? `（${rec.sop_id}）` : ""}`],
+        ["第几版", `${rec.version_kind || ""}第 ${rec.sop_version == null ? "?" : rec.sop_version} 版${rec.draft_dirty ? "（含没保存的修改）" : ""}`],
+        ["游戏", rec.game],
+        ["在哪跑的", rec.where],
+        ["客服", rec.operator],
+        ["插件版本", rec.plugin_version],
+        ["开始", rec.started_at],
+        ["结束", rec.ended_at],
+        ["用时", secText(rec.ms)],
+        ["状态", rec.status ? chip(rec.status, statusClass(rec.status)) : "—"],
+        ["结论", rec.verdict ? chip(rec.verdict, verdictClass(rec.verdict)) : "—"],
+        ["工单号", rec.ticket],
+        ...(rec.privacy && rec.privacy.masked ? [["打码", `${rec.privacy.masked} 处`]] : []),
+        ...(rec.trimmed ? [["减了明细", `第 ${rec.trimmed} 档（太大了）`]] : [])
+      ])));
+      body.appendChild(section("话术", el("div", "speech", rec.speech || "—")));
+      const slots = Array.isArray(rec.slots) ? rec.slots : [];
+      body.appendChild(section("填的参数", slots.length ? tableOf(slots.map((s) => ({ 参数: s.prompt && s.prompt !== s.key ? `${s.prompt}（${s.key}）` : s.key, 类型: s.type, 值: s.type === "图片" && Array.isArray(s.value) ? s.value.map((x) => `第 ${x.序号} 张 ${x.名字 || ""}：${x.文字 || "（没认出字）"}`).join("\n") : show(s.value) }))) : el("div", "meta", "没有参数")));
+      const route = routeOf(rec);
+      const rbox = el("div");
+      route.forEach((r, i) => {
+        const bad = (errId && String(r.node_id) === errId) || r.ok === false;
+        const row = el("div", `route-row${bad ? " bad" : ""}`);
+        row.appendChild(el("span", "no", r.no ? `${r.no}.` : r.type === "start" ? "" : String(i + 1)));
+        row.appendChild(el("span", "nm", r.name || r.node_id || ""));
+        row.appendChild(el("span", "meta", r.type === "start" ? "" : (r.type_name || typeLabel(r.type))));
+        row.appendChild(r.status ? chip(short(r.status, 14), bad ? "no" : r.ok === false ? "no" : "yes") : el("span", "meta", ""));
+        row.appendChild(el("span", "br", r.branch ? `走 ${r.branch}${branchCond(rec, r.node_id)}` : ""));
+        if (r.status && r.status.length > 14) row.title = r.status;
+        rbox.appendChild(row);
+      });
+      body.appendChild(section(`走向（${route.length} 个节点）`, route.length ? rbox : el("div", "meta", "—")));
+      const nodes = Array.isArray(rec.nodes) ? rec.nodes : [];
+      const nbox = el("div");
+      for (const n of nodes) {
+        const bad = (errId && String(n.node_id) === errId) || n.ok === false;
+        const d = el("details", `node${bad ? " bad" : ""}`);
+        if (bad) d.open = true;
+        const s = el("summary");
+        s.appendChild(el("span", "nm", `${n.no ? `${n.no}. ` : ""}${n.name || n.node_id || ""}`));
+        s.appendChild(el("span", "meta", n.type_name || typeLabel(n.type)));
+        if (n.status) s.appendChild(chip(short(n.status, 16), bad ? "no" : "yes"));
+        s.appendChild(el("span", "meta", secText(n.ms)));
+        if (n.text) s.appendChild(el("span", "meta", short(n.text, 40)));
+        d.appendChild(s);
+        d.appendChild(nodeBody(n));
+        nbox.appendChild(d);
+      }
+      body.appendChild(section("每个节点", nodes.length ? nbox : el("div", "meta", "—")));
+      const qs = Array.isArray(rec.gm_queries) ? rec.gm_queries : [];
+      const qbox = el("div");
+      for (const q of qs) {
+        const item = el("div", "gm");
+        const head = el("div", "gm-head");
+        head.appendChild(el("b", "", `第 ${q.no} 次 · ${q.what || ""}`));
+        head.appendChild(q.error ? chip("出错", "no") : chip(`${q.rows == null ? "?" : q.rows} 条`, q.rows ? "yes" : "info"));
+        if (q.retried) head.appendChild(chip("重查过", "review"));
+        head.appendChild(el("span", "ms", secText(q.ms)));
+        item.appendChild(head);
+        const f = q.filters && typeof q.filters === "object" ? Object.entries(q.filters).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(" ~ ") : show(v)}`).join("，") : "—";
+        item.appendChild(el("div", "gm-sub", `${q.source ? `${q.source} · ` : ""}条件：${f}${q.pages > 1 ? ` · 读了 ${q.pages} 页` : ""}${q.total != null && q.total !== q.rows ? ` · GM 说一共 ${q.total} 条` : ""}`));
+        if (q.error) item.appendChild(el("div", "gm-err", q.error));
+        if (q.notes && q.notes.length) item.appendChild(el("div", "gm-sub", q.notes.join("；")));
+        if (q.sample && q.sample.length) {
+          const det = el("details");
+          det.appendChild(el("summary", "meta", `看前 ${q.sample.length} 行`));
+          const cols = [];
+          for (const r of q.sample) for (const k of Object.keys(r && typeof r === "object" ? r : {})) if (!cols.includes(k)) cols.push(k);
+          const t = tableOf(q.sample.map((r) => { const o = {}; for (const k of cols) o[q.columns && q.columns[k] && q.columns[k] !== k ? `${q.columns[k]}（${k}）` : k] = r ? r[k] : ""; return o; }));
+          det.appendChild(t);
+          item.appendChild(det);
+        }
+        qbox.appendChild(item);
+      }
+      body.appendChild(section(`查 GM（${qs.length} 次）`, qs.length ? qbox : el("div", "meta", "没有查 GM")));
+      const errText = [];
+      if (rec.error) {
+        errText.push(`${rec.error.status}：${rec.error.text || ""}`);
+        if (rec.error.name) errText.push(`出错的节点：${rec.error.no ? `${rec.error.no}. ` : ""}${rec.error.name}`);
+        if (rec.error.node_text && rec.error.node_text !== rec.error.text) errText.push(rec.error.node_text);
+        for (const p of rec.error.problems || []) errText.push(p);
+        for (const x of rec.error.issues || []) errText.push(x && x.line ? `第 ${x.line} 行：${x.text || ""}` : show(x));
+      }
+      for (const w of rec.warnings || []) errText.push(`提示：${w}`);
+      for (const l of rec.logs || []) errText.push(`打印：${show(l)}`);
+      if (errText.length) body.appendChild(section("报错原文", el("pre", "pre", errText.join("\n"))));
+    }
+    const TYPE_LABEL = { start: "开始节点", slots: "填槽节点", func: "函数节点", op: "操作节点", cond: "判断节点", box: "结论 · 话术", reply: "回复节点", end: "转人工", jump: "跳转节点" };
+    const typeLabel = (t) => TYPE_LABEL[t] || String(t || "");
+    const short = (s, n) => { const t = String(s == null ? "" : s); return t.length > n ? `${t.slice(0, n)}…` : t; };
+    function branchCond(rec, nodeId) {
+      const b = (rec.branches || []).find((x) => String(x.node_id) === String(nodeId));
+      return b && b.cond ? `（${b.cond}）` : "";
+    }
+    root.__sopManagePage = { state: () => S, render, load, unlock, lock, openById, openDrawer, setRange };
+  }
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+</body>
+</html>
